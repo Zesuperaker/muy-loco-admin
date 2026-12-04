@@ -84,3 +84,11 @@ After CI passes on `main`, release-please keeps a release PR up to date with the
 and changelog; merging it tags the release and publishes the crate to crates.io. Below 1.0,
 `fix:` bumps the patch version, and `feat:` and breaking changes (`feat!:`) the minor. Never
 edit the crate version by hand.
+
+`deps:` marks an update to the crate's own dependencies: those in the root `Cargo.toml` and the
+UI's npm packages, which are bundled into `frontend/dist`. It bumps the patch version and is
+listed under Dependencies. Updates to the dogfood app, the end-to-end tests, Docker images and
+GitHub Actions use `build(deps):`, which is not released. Dependabot uses these prefixes on its
+own (`.github/dependabot.yml`); use them for updates by hand too. `docs:`, `test:`, `build:`,
+`ci:`, `chore:`, `refactor:` and `style:` changes are left out of the changelog and start no
+release.

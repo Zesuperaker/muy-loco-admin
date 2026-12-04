@@ -1,25 +1,59 @@
+# The commit prefix decides whether an update is released (see `changelog-sections` in
+# release-please-config.json). `deps:` marks the crate's own dependencies, Rust and the npm
+# packages bundled into frontend/dist; release-please lists them under Dependencies and releases a
+# patch. `build(deps):` marks the dogfood app, its end-to-end tests, Docker images and GitHub
+# Actions, which are not published, so they are not released.
 version: 2
 updates:
   - package-ecosystem: cargo
-    directories: ["/", "/dogfood"]
+    directory: "/"
     schedule:
       interval: weekly
+    commit-message:
+      prefix: deps
     groups:
       cargo:
         patterns: ["*"]
 
   - package-ecosystem: npm
-    directories: ["/frontend", "/dogfood/e2e"]
+    directory: "/frontend"
     schedule:
       interval: weekly
+    commit-message:
+      prefix: deps
     groups:
       npm:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: "/dogfood"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      dogfood:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: "/dogfood/e2e"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      e2e:
         patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
     groups:
       actions:
         patterns: ["*"]
@@ -28,8 +62,14 @@ updates:
     directory: "/dogfood"
     schedule:
       interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
 
   - package-ecosystem: docker-compose
     directory: "/dogfood"
     schedule:
       interval: weekly
+    commit-message:
+      prefix: build
+      include: scope

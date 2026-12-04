@@ -1,8 +1,9 @@
 # The commit prefix decides whether an update is released (see `changelog-sections` in
-# release-please-config.json). `deps:` marks the crate's own dependencies, Rust and the npm
-# packages bundled into frontend/dist; release-please lists them under Dependencies and releases a
-# patch. `build(deps):` marks the dogfood app, its end-to-end tests, Docker images and GitHub
-# Actions, which are not published, so they are not released.
+# release-please-config.json). `deps:` marks the crate's own dependencies, the root Cargo.toml and
+# frontend/, which is bundled into frontend/dist; release-please lists them under Dependencies and
+# releases a patch. `build(deps):` and `build(deps-dev):` mark the dogfood app, its end-to-end
+# tests, Docker images and GitHub Actions, which are not published, so they are not released.
+# CONTRIBUTING.md says how to merge an update that breaks the crate's API.
 version: 2
 updates:
   - package-ecosystem: cargo

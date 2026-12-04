@@ -33,7 +33,8 @@ Run the checks in `CONTRIBUTING.md` before committing; CI runs the same.
 - `rust-version` stays at loco-rs's (1.94).
 - Do not add low-star or unmaintained dependencies.
 - Keep coverage at or above the CI thresholds (Rust 90% lines, frontend 85% lines).
-- Commit messages and PR titles follow Conventional Commits (`feat: ...`, `fix(auth): ...`);
+- Commit messages and PR titles follow Conventional Commits (`feat: ...`, `fix(auth): ...`, and
+  `deps: ...` for updates to the crate's or UI's dependencies, see `CONTRIBUTING.md`);
   release-please derives versions and `CHANGELOG.md` from them. Never edit the crate version by
   hand.
 - Name branches `<type>/<topic>`, with a Conventional Commits type and a short kebab-case topic

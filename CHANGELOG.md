@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.3](https://github.com/Zesuperaker/muy-loco-admin/compare/v0.3.2...v0.3.3) (2026-12-04)
+
+
+### Dependencies
+
+* bump the cargo group across 2 directories with 2 updates ([#39](https://github.com/Zesuperaker/muy-loco-admin/issues/39)) ([a93bc85](https://github.com/Zesuperaker/muy-loco-admin/commit/a93bc85ec320e95d286d97f4e90db4af673bb477))
+* bump the npm group across 2 directories with 7 updates ([#40](https://github.com/Zesuperaker/muy-loco-admin/issues/40)) ([9e74eda](https://github.com/Zesuperaker/muy-loco-admin/commit/9e74edaa827dc876e250a0bc4e052c50bf047108))
+
 ## [0.3.2](https://github.com/Zesuperaker/muy-loco-admin/compare/v0.3.1...v0.3.2) (2026-11-21)
 
 

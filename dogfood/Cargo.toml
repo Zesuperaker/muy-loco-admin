@@ -11,7 +11,7 @@ default-run = "dogfood-cli"
 
 [workspace.dependencies]
 loco-rs = { version = "=1.4.0" }
-muy-loco-admin = { version = "=0.3.2", path = ".." } # x-release-please-version
+muy-loco-admin = { version = "=0.3.3", path = ".." } # x-release-please-version
 
 [dependencies]
 loco-rs = { workspace = true }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.4](https://github.com/Zesuperaker/muy-loco-admin/compare/v0.3.3...v0.3.4) (2026-12-13)
+
+
+### Dependencies
+
+* bump @tanstack/react-query to 5.108.6 and vite to 8.4.1 in the UI ([bfc6566](https://github.com/Zesuperaker/muy-loco-admin/commit/bfc656615e36083844079a7ee687475b5a5a3ca5))
+* bump serde_json from 1.0.154 to 1.0.157 ([bfc6566](https://github.com/Zesuperaker/muy-loco-admin/commit/bfc656615e36083844079a7ee687475b5a5a3ca5))
+
 ## [0.3.3](https://github.com/Zesuperaker/muy-loco-admin/compare/v0.3.2...v0.3.3) (2026-12-04)
 
 

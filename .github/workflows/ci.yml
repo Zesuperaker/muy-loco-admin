@@ -100,7 +100,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           key: ${{ matrix.dependencies }}
-      - uses: taiki-e/install-action@v2.90.11
+      - uses: taiki-e/install-action@v2.90.16
         if: matrix.dependencies == 'locked'
         with:
           tool: cargo-llvm-cov@0.9.1
@@ -136,7 +136,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -208,7 +208,7 @@ jobs:
           done
           docker compose logs
           exit 1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm

@@ -1639,6 +1639,63 @@ async fn decimals_that_could_not_be_read_back_are_not_saved() {
     assert_eq!(res.status, 200, "{}", res.text());
 }
 
+/// `serde_json` reads an object that starts with one of its private keys as
+/// something else, so saving one could leave a row nothing can read.
+#[tokio::test]
+async fn json_with_serde_json_private_keys_is_refused() {
+    const KEY: &str = "$serde_json::private::RawValue";
+    let nest =
+        |inner: &str, levels: usize| format!("{}{inner}{}", "[".repeat(levels), "]".repeat(levels));
+    // Each level restarts the parser's depth limit, which overflows the stack
+    // before serde_json 1.0.157 (RUSTSEC-2026-0650).
+    let mut nested = "1".to_string();
+    for _ in 0..100 {
+        let text = nested.replace('\\', "\\u005c").replace('"', "\\u0022");
+        nested = nest(&format!(r#"{{"{KEY}": "{text}"}}"#), 120);
+    }
+
+    let (db, _ctx, client) = client().await;
+    let user = create_user(&db.db, "ann@example.com", true).await;
+    let post = create_post(&db.db, user.id, "First").await;
+    let list = "/api/models/posts/records";
+    for meta in [
+        // Deeper than can be read back.
+        format!(r#"[{{"{KEY}": "{}"}}]"#, nest("", 127)),
+        // First once the keys are sorted by serde_json, or by Postgres, which
+        // puts shorter ones first.
+        format!(r#"{{"a": 1, "{KEY}": 1}}"#),
+        format!(r#"{{"{}": 1, "{KEY}": 1}}"#, "a".repeat(40)),
+        nested,
+    ] {
+        let mut input = new_post(user.id);
+        input["meta"] = json!("META");
+        let create = input.to_string().replace(r#""META""#, &meta);
+        let update = format!(r#"{{"meta": {meta}}}"#);
+        for (method, uri, body) in [
+            (Method::POST, list.to_string(), create),
+            (Method::PATCH, format!("{list}/{}", post.id), update),
+        ] {
+            let res = client.send_raw(method, &uri, Some(body), vec![]).await;
+            assert_eq!(res.status, 400, "{}", res.text());
+            assert!(res.text().contains("is reserved"), "{}", res.text());
+        }
+    }
+    assert_eq!(count::<posts::Entity>(&db.db).await, 1);
+    let res = client.get(list).await;
+    assert_eq!(res.status, 200, "{}", res.text());
+
+    // Other JSON is stored as sent.
+    let meta = json!({
+        "$ref": [null, true, -1, u64::MAX, 1.5, "$serde_json::private::RawValue"],
+        "$serde_json": {"nested": {}},
+    });
+    let uri = format!("{list}/{}", post.id);
+    let res = client.patch(&uri, json!({"meta": meta})).await;
+    assert_eq!(res.status, 200, "{}", res.text());
+    let record = client.get(&uri).await.json();
+    assert_eq!(record["record"]["values"]["meta"], meta);
+}
+
 /// The driver calls some of these "out of range", as databases do values they
 /// reject, but nothing the client sent is at fault.
 #[tokio::test]

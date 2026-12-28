@@ -32,7 +32,9 @@ use crate::{
     },
     model::{Action, ModelAdmin},
     query::{Cursor, ListParams, NOT_NULL_FILTER, NULL_FILTER},
-    value::{convert, decode_key, encode_key, is_null, json_to_text, to_json, to_text},
+    value::{
+        convert, decode_key, encode_key, is_null, json_to_text, sqlite_can_store, to_json, to_text,
+    },
 };
 
 const DEFAULT_PER_PAGE: u64 = 25;
@@ -1125,6 +1127,7 @@ where
 
     fn apply_input(
         &self,
+        backend: DbBackend,
         am: &mut E::ActiveModel,
         current: Option<&E::Model>,
         input: Map<String, Json>,
@@ -1155,6 +1158,13 @@ where
             match Self::convert(column, value) {
                 Ok(value) => {
                     if current.is_some_and(|m| m.get(column.col) == value) {
+                        continue;
+                    }
+                    if backend == DbBackend::Sqlite && !sqlite_can_store(&value) {
+                        errors
+                            .entry(name)
+                            .or_default()
+                            .push("is out of range".to_string());
                         continue;
                     }
                     match am.try_set(column.col, value) {
@@ -1299,7 +1309,7 @@ where
         locked: &[String],
     ) -> AdminResult<Record> {
         let mut am = <E::ActiveModel as ActiveModelBehavior>::new();
-        self.apply_input(&mut am, None, input, locked)?;
+        self.apply_input(db.get_database_backend(), &mut am, None, input, locked)?;
         let model = am.insert(db).await?;
         Ok(self.record(&model))
     }
@@ -1313,7 +1323,8 @@ where
     ) -> AdminResult<Record> {
         let model = self.find(db, key).await?;
         let mut am = model.clone().into_active_model();
-        if !self.apply_input(&mut am, Some(&model), input, locked)? {
+        let backend = db.get_database_backend();
+        if !self.apply_input(backend, &mut am, Some(&model), input, locked)? {
             return Ok(self.record(&model));
         }
         let updated = am.update(db).await?;

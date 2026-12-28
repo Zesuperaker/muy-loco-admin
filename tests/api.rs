@@ -1608,6 +1608,37 @@ async fn values_the_database_rejects_are_validation_errors() {
     }
 }
 
+/// SQLite stores decimals as floats, and rounds the largest ones past what can
+/// be read back.
+#[tokio::test]
+async fn decimals_that_could_not_be_read_back_are_not_saved() {
+    let (db, _ctx, client) = client().await;
+    let user = create_user(&db.db, "ann@example.com", true).await;
+    let post = create_post(&db.db, user.id, "First").await;
+    let list = "/api/models/posts/records";
+    for price in [
+        "79228162514264337593543950335",
+        "-79228162514264337593543950335",
+    ] {
+        let mut input = new_post(user.id);
+        input["price"] = json!(price);
+        let created = client.post(list, input).await;
+        let updated = client
+            .patch(&format!("{list}/{}", post.id), json!({"price": price}))
+            .await;
+        for res in [created, updated] {
+            assert_eq!(res.status, 422, "{price}: {}", res.text());
+            // Postgres rejects the number itself: the column is DECIMAL(10, 2).
+            if !is_postgres() {
+                assert_eq!(res.json()["fields"]["price"], json!(["is out of range"]));
+            }
+        }
+    }
+    assert_eq!(count::<posts::Entity>(&db.db).await, 1);
+    let res = client.get(list).await;
+    assert_eq!(res.status, 200, "{}", res.text());
+}
+
 /// The driver calls some of these "out of range", as databases do values they
 /// reject, but nothing the client sent is at fault.
 #[tokio::test]

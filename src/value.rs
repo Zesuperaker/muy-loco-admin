@@ -203,6 +203,18 @@ fn decimal_candidates(input: &Json) -> Result<Vec<Value>, String> {
     Ok(out)
 }
 
+/// Whether `value` can be read back once `SQLite` has stored it. `SQLite` keeps
+/// decimals as floats, which round the largest ones past what [`Decimal`] holds.
+pub(crate) fn sqlite_can_store(value: &Value) -> bool {
+    match value {
+        Value::Decimal(Some(decimal)) => decimal
+            .to_string()
+            .parse::<f64>()
+            .is_ok_and(|float| Decimal::try_from(float).is_ok()),
+        _ => true,
+    }
+}
+
 fn bool_value(input: &Json) -> Result<bool, String> {
     match input {
         Json::Bool(b) => Ok(*b),
@@ -618,6 +630,29 @@ mod tests {
             candidates(&ColumnType::Integer, &huge).unwrap_err(),
             "is out of range"
         );
+    }
+
+    #[test]
+    fn sqlite_stores_all_but_the_largest_decimals() {
+        let stores = |text: &str| sqlite_can_store(&Value::Decimal(Some(text.parse().unwrap())));
+        for text in [
+            "79228162514264337593543950335",
+            "-79228162514264337593543950335",
+            // The lowest that SQLite rounds up to 2^96.
+            "79228162514264333200000000000",
+        ] {
+            assert!(!stores(text), "{text}");
+        }
+        for text in [
+            "79228162514264330000000000000",
+            "7922816251426433759354395033.5",
+            "0.0000000000000000000000000001",
+            "0",
+        ] {
+            assert!(stores(text), "{text}");
+        }
+        assert!(sqlite_can_store(&Value::Decimal(None)));
+        assert!(sqlite_can_store(&Value::Double(Some(f64::MAX))));
     }
 
     #[test]

@@ -188,8 +188,9 @@ fn rejects_values(err: &DbErr) -> bool {
 /// rejected value ("out of range"), but the request's values are not at fault:
 /// those of the wrong type are reported per field before they reach the
 /// database. sqlx's decode errors are told by how their message starts, for the
-/// reason given at [`postgres_code`]; the other variants are `SeaORM` failing to
-/// convert what the database returned.
+/// reason given at [`postgres_code`]. The admin only gets the other variants when
+/// `SeaORM` converts what the database returned; an app's hook or action that
+/// returns one is treated the same, as `Custom` is how those reject a value.
 fn is_decode_error(err: &DbErr) -> bool {
     match err {
         DbErr::Conn(source) | DbErr::Exec(source) | DbErr::Query(source) => source

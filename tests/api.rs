@@ -1608,6 +1608,26 @@ async fn values_the_database_rejects_are_validation_errors() {
     }
 }
 
+/// The driver calls these "out of range", as databases do values they reject,
+/// but nothing the client sent is at fault.
+#[tokio::test]
+async fn stored_values_that_cannot_be_read_are_internal_errors() {
+    let (db, _ctx, client) = client().await;
+    let user = create_user(&db.db, "ann@example.com", true).await;
+    create_post(&db.db, user.id, "First").await;
+    db.db
+        .execute_unprepared(if is_postgres() {
+            "UPDATE posts SET created_at = 'infinity'"
+        } else {
+            "UPDATE posts SET id = 3000000000"
+        })
+        .await
+        .unwrap();
+    let res = client.get("/api/models/posts/records").await;
+    assert_eq!(res.status, 500, "{}", res.text());
+    assert_eq!(res.json()["error"], "internal server error");
+}
+
 /// Read `list` a page at a time, forward and then backward, and check both
 /// walks see every record once, in the order of the list read in one page.
 async fn assert_pages_walk(client: &Client, list: &str, per_page: u64) {

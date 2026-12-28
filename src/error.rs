@@ -183,6 +183,19 @@ fn rejects_values(err: &DbErr) -> bool {
     postgres_code(err).is_some_and(|code| code.starts_with("22") || code.starts_with("23"))
 }
 
+/// Whether a stored value could not be read, such as an `infinity` timestamp.
+/// The reason can be worded like a rejected value ("out of range"), but the
+/// request's values are not at fault. It is told by how sqlx starts the
+/// message of its decode errors, for the reason given at [`postgres_code`].
+fn is_decode_error(err: &DbErr) -> bool {
+    match err {
+        DbErr::Conn(source) | DbErr::Exec(source) | DbErr::Query(source) => source
+            .to_string()
+            .starts_with("error occurred while decoding"),
+        _ => false,
+    }
+}
+
 impl From<DbErr> for AdminError {
     fn from(err: DbErr) -> Self {
         match err.sql_err() {
@@ -220,7 +233,9 @@ impl From<DbErr> for AdminError {
             }
             other => {
                 let msg = other.to_string();
-                if rejects_values(&other) || is_constraint_message(&msg) {
+                if !is_decode_error(&other)
+                    && (rejects_values(&other) || is_constraint_message(&msg))
+                {
                     Self::Validation {
                         message: rejected(&other, "the database rejected these values"),
                         fields: FieldErrors::new(),
@@ -324,6 +339,23 @@ mod tests {
         ));
         let other = DbErr::Conn(RuntimeErr::Internal("connection refused".into()));
         assert!(matches!(AdminError::from(other), AdminError::Internal(_)));
+    }
+
+    #[test]
+    fn unreadable_values_are_internal_but_rejected_ones_are_not() {
+        let query = |msg: &str| AdminError::from(DbErr::Query(RuntimeErr::Internal(msg.into())));
+        for msg in [
+            "error occurred while decoding column \"id\": out of range integral type conversion attempted",
+            "error occurred while decoding: Postgres DATE out of range for NaiveDate",
+        ] {
+            assert!(matches!(query(msg), AdminError::Internal(_)), "{msg}");
+        }
+        for msg in [
+            "error occurred while encoding a value: Time out of range for PostgreSQL",
+            "value \"error occurred while decoding\" is out of range for type integer",
+        ] {
+            assert!(matches!(query(msg), AdminError::Validation { .. }), "{msg}");
+        }
     }
 
     #[tokio::test]

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.5](https://github.com/Zesuperaker/muy-loco-admin/compare/v0.3.4...v0.3.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **api:** refuse JSON with a serde_json private key, which could be saved but not read back, or crash the app ([1c2fb1a](https://github.com/Zesuperaker/muy-loco-admin/commit/1c2fb1aaa6fd1918681b6f46757bec43355bd34b))
+* **api:** reject decimals that SQLite would save but the app could not read back ([1c2fb1a](https://github.com/Zesuperaker/muy-loco-admin/commit/1c2fb1aaa6fd1918681b6f46757bec43355bd34b))
+* **api:** report a stored value that cannot be read, such as a Postgres infinity timestamp or an enum value the app does not know, as an internal error instead of as invalid input ([1c2fb1a](https://github.com/Zesuperaker/muy-loco-admin/commit/1c2fb1aaa6fd1918681b6f46757bec43355bd34b))
+* **api:** store floating-point numbers without changing their last digits ([1c2fb1a](https://github.com/Zesuperaker/muy-loco-admin/commit/1c2fb1aaa6fd1918681b6f46757bec43355bd34b))
+
+
+### Dependencies
+
+* bump react-router to 8.5.5, TanStack Query to 5.109.0 and vite to 8.4.6 in the UI ([1c2fb1a](https://github.com/Zesuperaker/muy-loco-admin/commit/1c2fb1aaa6fd1918681b6f46757bec43355bd34b))
+* bump serde to 1.0.230, tokio to 1.55.1, tracing to 0.1.45, sqlx to 0.9.1 and url to 2.5.9 ([1c2fb1a](https://github.com/Zesuperaker/muy-loco-admin/commit/1c2fb1aaa6fd1918681b6f46757bec43355bd34b))
+
 ## [0.3.4](https://github.com/Zesuperaker/muy-loco-admin/compare/v0.3.3...v0.3.4) (2026-12-13)
 
 

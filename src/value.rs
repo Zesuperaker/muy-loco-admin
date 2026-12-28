@@ -34,7 +34,8 @@ const NUMBER_KEY: &str = "$serde_json::private::Number";
 /// keys. [`Json`] parses the text under such a key anew, past the limit on
 /// nesting: once saved, the value could not be read back, and before `serde_json`
 /// 1.0.157 it could overflow the stack (RUSTSEC-2026-0650). A private key that is
-/// not first is saved as it is, but can come first when the value is read.
+/// not first is saved as it is, but can come first when the value is read. The key
+/// of a number is allowed where numbers have it, and gives that number.
 pub(crate) struct ClientJson(pub(crate) Json);
 
 impl<'de> Deserialize<'de> for ClientJson {

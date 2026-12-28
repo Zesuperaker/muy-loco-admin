@@ -1696,6 +1696,34 @@ async fn json_with_serde_json_private_keys_is_refused() {
     assert_eq!(record["record"]["values"]["meta"], meta);
 }
 
+/// Parsed inexactly, a float changes in its last digit, and the largest, which
+/// Postgres writes out in full, cannot be read back.
+#[tokio::test]
+async fn floats_are_stored_as_sent() {
+    let (db, _ctx, client) = client().await;
+    let user = create_user(&db.db, "ann@example.com", true).await;
+    let post = create_post(&db.db, user.id, "First").await;
+    let uri = format!("/api/models/posts/records/{}", post.id);
+    for number in [
+        "0.1",
+        "123456789.12345679",
+        "1.7976931348623157e308",
+        "-1.7976931348623157e308",
+    ] {
+        let body = format!(r#"{{"meta": {{"n": {number}}}, "rating": {number}}}"#);
+        let res = client
+            .send_raw(Method::PATCH, &uri, Some(body), vec![])
+            .await;
+        assert_eq!(res.status, 200, "{number}: {}", res.text());
+        // serde_json versions differ in whether they write the plus.
+        let text = client.get(&uri).await.text().replace("e+", "e");
+        for field in ["n", "rating"] {
+            let stored = format!(r#""{field}":{number}"#);
+            assert!(text.contains(&stored), "{stored}: {text}");
+        }
+    }
+}
+
 /// The driver calls some of these "out of range", as databases do values they
 /// reject, but nothing the client sent is at fault.
 #[tokio::test]

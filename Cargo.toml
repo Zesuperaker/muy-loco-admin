@@ -44,7 +44,8 @@ axum = { version = "0.8.1", default-features = false, features = ["json", "query
 async-trait = "0.1.74"
 futures-util = "0.3.32"
 serde = { version = "1.0.225", features = ["derive"] }
-serde_json = "1.0.142"
+# `float_roundtrip`: without it, floats are parsed inexactly, so saving one could change it.
+serde_json = { version = "1.0.142", features = ["float_roundtrip"] }
 thiserror = "2.0.18"
 tokio = { version = "1.45", default-features = false, features = ["rt", "sync", "time"] }
 tracing = "0.1.40"

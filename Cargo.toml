@@ -65,7 +65,7 @@ sea-orm = { version = "=2.0.4", features = [
     "runtime-tokio-rustls",
     "macros",
 ] }
-tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "=1.54.2", features = ["macros", "rt-multi-thread"] }
 tower = { version = "=0.5.3", features = ["util"] }
 http-body-util = "=0.1.5"
 # Generates `frontend/src/bindings.ts` from the API's types (see `src/bindings.rs`).

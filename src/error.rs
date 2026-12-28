@@ -185,13 +185,15 @@ fn rejects_values(err: &DbErr) -> bool {
 
 /// Whether a stored value could not be read, such as an `infinity` timestamp.
 /// The reason can be worded like a rejected value ("out of range"), but the
-/// request's values are not at fault. It is told by how sqlx starts the
-/// message of its decode errors, for the reason given at [`postgres_code`].
+/// request's values are not at fault. sqlx's decode errors are told by how
+/// their message starts, for the reason given at [`postgres_code`]; `SeaORM`
+/// raises `TryIntoErr` only when converting what the database returned.
 fn is_decode_error(err: &DbErr) -> bool {
     match err {
         DbErr::Conn(source) | DbErr::Exec(source) | DbErr::Query(source) => source
             .to_string()
             .starts_with("error occurred while decoding"),
+        DbErr::TryIntoErr { .. } => true,
         _ => false,
     }
 }
@@ -350,6 +352,12 @@ mod tests {
         ] {
             assert!(matches!(query(msg), AdminError::Internal(_)), "{msg}");
         }
+        let convert = DbErr::TryIntoErr {
+            from: "i32",
+            into: "u32",
+            source: std::sync::Arc::new(std::io::Error::other("out of range")),
+        };
+        assert!(matches!(AdminError::from(convert), AdminError::Internal(_)));
         for msg in [
             "error occurred while encoding a value: Time out of range for PostgreSQL",
             "value \"error occurred while decoding\" is out of range for type integer",

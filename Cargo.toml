@@ -44,7 +44,8 @@ axum = { version = "0.8.1", default-features = false, features = ["json", "query
 async-trait = "0.1.74"
 futures-util = "0.3.32"
 serde = { version = "1.0.225", features = ["derive"] }
-serde_json = "1.0.142"
+# `float_roundtrip`: without it, floats are parsed inexactly, so saving one could change it.
+serde_json = { version = "1.0.142", features = ["float_roundtrip"] }
 thiserror = "2.0.18"
 tokio = { version = "1.45", default-features = false, features = ["rt", "sync", "time"] }
 tracing = "0.1.40"
@@ -65,7 +66,7 @@ sea-orm = { version = "=2.0.4", features = [
     "runtime-tokio-rustls",
     "macros",
 ] }
-tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "=1.55.1", features = ["macros", "rt-multi-thread"] }
 tower = { version = "=0.5.3", features = ["util"] }
 http-body-util = "=0.1.5"
 # Generates `frontend/src/bindings.ts` from the API's types (see `src/bindings.rs`).

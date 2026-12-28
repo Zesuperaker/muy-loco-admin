@@ -33,6 +33,7 @@ use crate::{
     resource::{Choice, Count, CsvStream, Page, Record, Resource},
     roles::{self, Access, Role, RoleInput},
     session,
+    value::ClientJson,
 };
 
 /// Header every mutating request must carry. Browsers only let another
@@ -269,10 +270,15 @@ fn rejection(err: &JsonRejection) -> AdminError {
     }
 }
 
-fn body(
-    input: Result<Json<Map<String, JsonValue>>, JsonRejection>,
-) -> AdminResult<Map<String, JsonValue>> {
-    input.map(|Json(map)| map).map_err(|e| rejection(&e))
+/// The submitted fields of a record.
+type Fields = BTreeMap<String, ClientJson>;
+
+fn body(input: Result<Json<Fields>, JsonRejection>) -> AdminResult<Map<String, JsonValue>> {
+    let Json(fields) = input.map_err(|e| rejection(&e))?;
+    Ok(fields
+        .into_iter()
+        .map(|(name, ClientJson(value))| (name, value))
+        .collect())
 }
 
 /// The records a bulk delete or custom action applies to.
@@ -654,7 +660,7 @@ async fn create(
     State(state): State<AdminState>,
     Authed { access, .. }: Authed,
     Path(name): Path<String>,
-    input: Result<Json<Map<String, JsonValue>>, JsonRejection>,
+    input: Result<Json<Fields>, JsonRejection>,
 ) -> AdminResult<Response> {
     let model = state.authorize(&access, &name, Operation::Create)?;
     let input = body(input)?;
@@ -671,7 +677,7 @@ async fn update(
     State(state): State<AdminState>,
     Authed { access, .. }: Authed,
     Path((name, key)): Path<(String, String)>,
-    input: Result<Json<Map<String, JsonValue>>, JsonRejection>,
+    input: Result<Json<Fields>, JsonRejection>,
 ) -> AdminResult<Json<RecordResponse>> {
     let model = state.authorize(&access, &name, Operation::Update)?;
     let input = body(input)?;

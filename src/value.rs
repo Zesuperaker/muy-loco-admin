@@ -6,7 +6,7 @@
 //! [`Value`]s derived from the column type; the first candidate the active
 //! model accepts wins.
 
-use std::str::FromStr;
+use std::{fmt, str::FromStr};
 
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use sea_orm::{
@@ -17,7 +17,93 @@ use sea_orm::{
     },
     sea_query::{ColumnType, Enum, OptionEnum},
 };
-use serde_json::Value as Json;
+use serde::{
+    Deserialize, Deserializer,
+    de::{Error, MapAccess, SeqAccess, Visitor},
+};
+use serde_json::{Map, Value as Json};
+
+/// What `serde_json`'s private keys start with. It reads an object whose first
+/// key is one of them as something else.
+const PRIVATE_KEYS: &str = "$serde_json::private::";
+/// The private key numbers arrive under if the app turns on `serde_json`'s
+/// `arbitrary_precision` feature.
+const NUMBER_KEY: &str = "$serde_json::private::Number";
+
+/// A JSON value a client sent, refused if it has one of `serde_json`'s private
+/// keys. [`Json`] parses the text under such a key anew, past the limit on
+/// nesting: once saved, the value could not be read back, and before `serde_json`
+/// 1.0.157 it could overflow the stack (RUSTSEC-2026-0650). A private key that is
+/// not first is saved as it is, but can come first when the value is read. The key
+/// of a number is allowed where numbers have it, and gives that number.
+pub(crate) struct ClientJson(pub(crate) Json);
+
+impl<'de> Deserialize<'de> for ClientJson {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(ClientJsonVisitor)
+    }
+}
+
+struct ClientJsonVisitor;
+
+impl<'de> Visitor<'de> for ClientJsonVisitor {
+    type Value = ClientJson;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("any valid JSON value")
+    }
+
+    fn visit_unit<E>(self) -> Result<ClientJson, E> {
+        Ok(ClientJson(Json::Null))
+    }
+
+    fn visit_bool<E>(self, value: bool) -> Result<ClientJson, E> {
+        Ok(ClientJson(value.into()))
+    }
+
+    fn visit_i64<E>(self, value: i64) -> Result<ClientJson, E> {
+        Ok(ClientJson(value.into()))
+    }
+
+    fn visit_u64<E>(self, value: u64) -> Result<ClientJson, E> {
+        Ok(ClientJson(value.into()))
+    }
+
+    fn visit_f64<E>(self, value: f64) -> Result<ClientJson, E> {
+        Ok(ClientJson(value.into()))
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<ClientJson, E> {
+        Ok(ClientJson(value.into()))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<ClientJson, A::Error> {
+        let mut items = Vec::new();
+        while let Some(ClientJson(item)) = seq.next_element()? {
+            items.push(item);
+        }
+        Ok(ClientJson(Json::Array(items)))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<ClientJson, A::Error> {
+        let mut map = Map::new();
+        while let Some(key) = entries.next_key::<String>()? {
+            if key == NUMBER_KEY && map.is_empty() {
+                let text: String = entries.next_value()?;
+                let number = serde_json::from_str(&text).map_err(A::Error::custom)?;
+                return Ok(ClientJson(Json::Number(number)));
+            }
+            if key.starts_with(PRIVATE_KEYS) {
+                return Err(A::Error::custom(format_args!(
+                    "the key `{key}` is reserved"
+                )));
+            }
+            let ClientJson(value) = entries.next_value()?;
+            map.insert(key, value);
+        }
+        Ok(ClientJson(Json::Object(map)))
+    }
+}
 
 /// Largest integer JavaScript represents exactly (`Number.MAX_SAFE_INTEGER`).
 const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
@@ -201,6 +287,18 @@ fn decimal_candidates(input: &Json) -> Result<Vec<Value>, String> {
     let mut out = vec![Value::Decimal(Some(decimal))];
     out.extend(float_candidates(false, input)?);
     Ok(out)
+}
+
+/// Whether `value` can be read back once `SQLite` has stored it. `SQLite` keeps
+/// decimals as floats, which round the largest ones past what [`Decimal`] holds.
+pub(crate) fn sqlite_can_store(value: &Value) -> bool {
+    match value {
+        Value::Decimal(Some(decimal)) => decimal
+            .to_string()
+            .parse::<f64>()
+            .is_ok_and(|float| Decimal::try_from(float).is_ok()),
+        _ => true,
+    }
 }
 
 fn bool_value(input: &Json) -> Result<bool, String> {
@@ -618,6 +716,56 @@ mod tests {
             candidates(&ColumnType::Integer, &huge).unwrap_err(),
             "is out of range"
         );
+    }
+
+    #[test]
+    fn client_json_refuses_private_keys() {
+        let parse = |text: &str| serde_json::from_str(text).map(|ClientJson(json)| json);
+        for text in [
+            "null",
+            r#"[true, -1, 18446744073709551615, 0.5, "a", {}, []]"#,
+            r#"{"b": {"$serde_json": 1}, "a": "$serde_json::private::RawValue"}"#,
+        ] {
+            let json: Json = serde_json::from_str(text).unwrap();
+            assert_eq!(parse(text).unwrap(), json);
+        }
+        for text in [
+            r#"{"$serde_json::private::RawValue": "1"}"#,
+            r#"[{"a": 1, "$serde_json::private::RawValue": 1}]"#,
+            r#"{"\u0024serde_json::private::RawValue": "1"}"#,
+            r#"{"a": 1, "$serde_json::private::Number": "1"}"#,
+        ] {
+            let err = parse(text).unwrap_err().to_string();
+            assert!(err.contains("is reserved"), "{text}: {err}");
+        }
+        // How numbers arrive with `arbitrary_precision`.
+        let number = |text: &str| parse(&format!(r#"{{"{NUMBER_KEY}": "{text}"}}"#));
+        assert_eq!(number("1.5").unwrap(), json!(1.5));
+        assert!(number("x").is_err());
+        assert!(serde_json::from_str::<ClientJson>("[1").is_err());
+    }
+
+    #[test]
+    fn sqlite_stores_all_but_the_largest_decimals() {
+        let stores = |text: &str| sqlite_can_store(&Value::Decimal(Some(text.parse().unwrap())));
+        for text in [
+            "79228162514264337593543950335",
+            "-79228162514264337593543950335",
+            // The lowest that SQLite rounds up to 2^96.
+            "79228162514264333200000000000",
+        ] {
+            assert!(!stores(text), "{text}");
+        }
+        for text in [
+            "79228162514264330000000000000",
+            "7922816251426433759354395033.5",
+            "0.0000000000000000000000000001",
+            "0",
+        ] {
+            assert!(stores(text), "{text}");
+        }
+        assert!(sqlite_can_store(&Value::Decimal(None)));
+        assert!(sqlite_can_store(&Value::Double(Some(f64::MAX))));
     }
 
     #[test]

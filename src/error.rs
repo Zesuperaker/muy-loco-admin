@@ -183,6 +183,24 @@ fn rejects_values(err: &DbErr) -> bool {
     postgres_code(err).is_some_and(|code| code.starts_with("22") || code.starts_with("23"))
 }
 
+/// Whether a stored value could not be read, such as an `infinity` timestamp or
+/// an enum value the app does not know. The reason can be worded like a
+/// rejected value ("out of range"), but the request's values are not at fault:
+/// those of the wrong type are reported per field before they reach the
+/// database. sqlx's decode errors are told by how their message starts, for the
+/// reason given at [`postgres_code`]. The admin only gets the other variants when
+/// `SeaORM` converts what the database returned; an app's hook or action that
+/// returns one is treated the same, as `Custom` is how those reject a value.
+fn is_decode_error(err: &DbErr) -> bool {
+    match err {
+        DbErr::Conn(source) | DbErr::Exec(source) | DbErr::Query(source) => source
+            .to_string()
+            .starts_with("error occurred while decoding"),
+        DbErr::TryIntoErr { .. } | DbErr::Type(_) | DbErr::Json(_) => true,
+        _ => false,
+    }
+}
+
 impl From<DbErr> for AdminError {
     fn from(err: DbErr) -> Self {
         match err.sql_err() {
@@ -215,9 +233,7 @@ impl From<DbErr> for AdminError {
                 },
             },
             DbErr::RecordNotFound(_) | DbErr::RecordNotUpdated => Self::NotFound,
-            DbErr::Json(_) | DbErr::Type(_) => {
-                Self::BadRequest(rejected(&err, "a value has the wrong type"))
-            }
+            err if is_decode_error(&err) => Self::Internal(err.to_string()),
             other => {
                 let msg = other.to_string();
                 if rejects_values(&other) || is_constraint_message(&msg) {
@@ -305,14 +321,6 @@ mod tests {
             AdminError::from(DbErr::RecordNotUpdated),
             AdminError::NotFound
         ));
-        for err in [
-            DbErr::Json("bad secret_col".into()),
-            DbErr::Type("bad secret_col".into()),
-        ] {
-            let err = AdminError::from(err);
-            assert!(matches!(err, AdminError::BadRequest(_)));
-            assert_eq!(err.message(), "a value has the wrong type");
-        }
         let not_null = DbErr::Exec(RuntimeErr::Internal(
             "NOT NULL constraint failed: posts.secret_col".into(),
         ));
@@ -324,6 +332,36 @@ mod tests {
         ));
         let other = DbErr::Conn(RuntimeErr::Internal("connection refused".into()));
         assert!(matches!(AdminError::from(other), AdminError::Internal(_)));
+    }
+
+    #[test]
+    fn unreadable_values_are_internal_but_rejected_ones_are_not() {
+        let query = |msg: &str| AdminError::from(DbErr::Query(RuntimeErr::Internal(msg.into())));
+        for msg in [
+            "error occurred while decoding column \"id\": out of range integral type conversion attempted",
+            "error occurred while decoding: Postgres DATE out of range for NaiveDate",
+        ] {
+            assert!(matches!(query(msg), AdminError::Internal(_)), "{msg}");
+        }
+        for err in [
+            DbErr::TryIntoErr {
+                from: "i32",
+                into: "u32",
+                source: std::sync::Arc::new(std::io::Error::other("out of range")),
+            },
+            DbErr::Type("secret_col is out of range".into()),
+            DbErr::Json("secret_col is out of range".into()),
+        ] {
+            let err = AdminError::from(err);
+            assert!(matches!(err, AdminError::Internal(_)), "{err}");
+            assert_eq!(err.message(), "internal server error");
+        }
+        for msg in [
+            "error occurred while encoding a value: Time out of range for PostgreSQL",
+            "value \"error occurred while decoding\" is out of range for type integer",
+        ] {
+            assert!(matches!(query(msg), AdminError::Validation { .. }), "{msg}");
+        }
     }
 
     #[tokio::test]

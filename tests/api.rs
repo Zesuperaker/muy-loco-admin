@@ -1608,6 +1608,148 @@ async fn values_the_database_rejects_are_validation_errors() {
     }
 }
 
+/// SQLite stores decimals as floats, and rounds the largest ones past what can
+/// be read back.
+#[tokio::test]
+async fn decimals_that_could_not_be_read_back_are_not_saved() {
+    let (db, _ctx, client) = client().await;
+    let user = create_user(&db.db, "ann@example.com", true).await;
+    let post = create_post(&db.db, user.id, "First").await;
+    let list = "/api/models/posts/records";
+    for price in [
+        "79228162514264337593543950335",
+        "-79228162514264337593543950335",
+    ] {
+        let mut input = new_post(user.id);
+        input["price"] = json!(price);
+        let created = client.post(list, input).await;
+        let updated = client
+            .patch(&format!("{list}/{}", post.id), json!({"price": price}))
+            .await;
+        for res in [created, updated] {
+            assert_eq!(res.status, 422, "{price}: {}", res.text());
+            // Postgres rejects the number itself: the column is DECIMAL(10, 2).
+            if !is_postgres() {
+                assert_eq!(res.json()["fields"]["price"], json!(["is out of range"]));
+            }
+        }
+    }
+    assert_eq!(count::<posts::Entity>(&db.db).await, 1);
+    let res = client.get(list).await;
+    assert_eq!(res.status, 200, "{}", res.text());
+}
+
+/// `serde_json` reads an object that starts with one of its private keys as
+/// something else, so saving one could leave a row nothing can read.
+#[tokio::test]
+async fn json_with_serde_json_private_keys_is_refused() {
+    const KEY: &str = "$serde_json::private::RawValue";
+    let nest =
+        |inner: &str, levels: usize| format!("{}{inner}{}", "[".repeat(levels), "]".repeat(levels));
+    // Each level restarts the parser's depth limit, which overflows the stack
+    // before serde_json 1.0.157 (RUSTSEC-2026-0650).
+    let mut nested = "1".to_string();
+    for _ in 0..100 {
+        let text = nested.replace('\\', "\\u005c").replace('"', "\\u0022");
+        nested = nest(&format!(r#"{{"{KEY}": "{text}"}}"#), 120);
+    }
+
+    let (db, _ctx, client) = client().await;
+    let user = create_user(&db.db, "ann@example.com", true).await;
+    let post = create_post(&db.db, user.id, "First").await;
+    let list = "/api/models/posts/records";
+    for meta in [
+        // Deeper than can be read back.
+        format!(r#"[{{"{KEY}": "{}"}}]"#, nest("", 127)),
+        // First once the keys are sorted by serde_json, or by Postgres, which
+        // puts shorter ones first.
+        format!(r#"{{"a": 1, "{KEY}": 1}}"#),
+        format!(r#"{{"{}": 1, "{KEY}": 1}}"#, "a".repeat(40)),
+        nested,
+    ] {
+        let mut input = new_post(user.id);
+        input["meta"] = json!("META");
+        let create = input.to_string().replace(r#""META""#, &meta);
+        let update = format!(r#"{{"meta": {meta}}}"#);
+        for (method, uri, body) in [
+            (Method::POST, list.to_string(), create),
+            (Method::PATCH, format!("{list}/{}", post.id), update),
+        ] {
+            let res = client.send_raw(method, &uri, Some(body), vec![]).await;
+            assert_eq!(res.status, 400, "{}", res.text());
+            assert!(res.text().contains("is reserved"), "{}", res.text());
+        }
+    }
+    assert_eq!(count::<posts::Entity>(&db.db).await, 1);
+    let res = client.get(list).await;
+    assert_eq!(res.status, 200, "{}", res.text());
+
+    // Other JSON is stored as sent.
+    let meta = json!({
+        "$ref": [null, true, -1, u64::MAX, 1.5, "$serde_json::private::RawValue"],
+        "$serde_json": {"nested": {}},
+    });
+    let uri = format!("{list}/{}", post.id);
+    let res = client.patch(&uri, json!({"meta": meta})).await;
+    assert_eq!(res.status, 200, "{}", res.text());
+    let record = client.get(&uri).await.json();
+    assert_eq!(record["record"]["values"]["meta"], meta);
+}
+
+/// Parsed inexactly, a float changes in its last digit, and the largest, which
+/// Postgres writes out in full, cannot be read back.
+#[tokio::test]
+async fn floats_are_stored_as_sent() {
+    let (db, _ctx, client) = client().await;
+    let user = create_user(&db.db, "ann@example.com", true).await;
+    let post = create_post(&db.db, user.id, "First").await;
+    let uri = format!("/api/models/posts/records/{}", post.id);
+    for number in [
+        "0.1",
+        "123456789.12345679",
+        "1.7976931348623157e308",
+        "-1.7976931348623157e308",
+    ] {
+        let body = format!(r#"{{"meta": {{"n": {number}}}, "rating": {number}}}"#);
+        let res = client
+            .send_raw(Method::PATCH, &uri, Some(body), vec![])
+            .await;
+        assert_eq!(res.status, 200, "{number}: {}", res.text());
+        // serde_json versions differ in whether they write the plus.
+        let text = client.get(&uri).await.text().replace("e+", "e");
+        for field in ["n", "rating"] {
+            let stored = format!(r#""{field}":{number}"#);
+            assert!(text.contains(&stored), "{stored}: {text}");
+        }
+    }
+}
+
+/// The driver calls some of these "out of range", as databases do values they
+/// reject, but nothing the client sent is at fault.
+#[tokio::test]
+async fn stored_values_that_cannot_be_read_are_internal_errors() {
+    let out_of_range = if is_postgres() {
+        "UPDATE posts SET created_at = 'infinity'"
+    } else {
+        "UPDATE posts SET id = 3000000000"
+    };
+    let mut unknown_status = vec!["UPDATE posts SET status = 'archived'"];
+    if is_postgres() {
+        unknown_status.insert(0, "ALTER TYPE post_status ADD VALUE 'archived'");
+    }
+    for statements in [vec![out_of_range], unknown_status] {
+        let (db, _ctx, client) = client().await;
+        let user = create_user(&db.db, "ann@example.com", true).await;
+        create_post(&db.db, user.id, "First").await;
+        for sql in &statements {
+            db.db.execute_unprepared(sql).await.unwrap();
+        }
+        let res = client.get("/api/models/posts/records").await;
+        assert_eq!(res.status, 500, "{statements:?}: {}", res.text());
+        assert_eq!(res.json()["error"], "internal server error");
+    }
+}
+
 /// Read `list` a page at a time, forward and then backward, and check both
 /// walks see every record once, in the order of the list read in one page.
 async fn assert_pages_walk(client: &Client, list: &str, per_page: u64) {

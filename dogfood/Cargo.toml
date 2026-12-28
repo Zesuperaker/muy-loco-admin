@@ -16,14 +16,14 @@ muy-loco-admin = { version = "=0.3.4", path = ".." } # x-release-please-version
 [dependencies]
 loco-rs = { workspace = true }
 muy-loco-admin = { workspace = true }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157" }
-tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread"] }
+tokio = { version = "=1.55.1", default-features = false, features = ["rt-multi-thread"] }
 axum = { version = "=0.8.9" }
-tracing = { version = "=0.1.44" }
+tracing = { version = "=0.1.45" }
 # Unused in code, but its default `tracing-log` feature makes Loco's logger
 # forward `log` records (sqlx, sea-orm, rustls); Loco disables it.
-tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "json"] }
+tracing-subscriber = { version = "=0.3.24", features = ["env-filter", "json"] }
 regex = { version = "=1.13.2" }
 migration = { path = "migration" }
 sea-orm = { version = "=2.0.4", features = [
@@ -32,7 +32,7 @@ sea-orm = { version = "=2.0.4", features = [
   "runtime-tokio-rustls",
   "macros",
 ] }
-chrono = { version = "=0.4.45" }
+chrono = { version = "=0.4.46" }
 ts-rs = { version = "=12.0.1", features = ["chrono-impl", "serde-compat"] }
 # Loco's mailer API takes `include_dir::Dir` templates.
 include_dir = { version = "=0.7.4" }
